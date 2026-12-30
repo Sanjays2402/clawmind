@@ -144,6 +144,7 @@ export const askRoutes: FastifyPluginAsyncZod = async (app) => {
           }
           if (evt.type === 'token') buf += evt.value;
           send(evt);
+          if (evt.type === 'error') return;
         }
         if (!injectionBlocked) {
           await recordHistory(app.clawmind.dataDir, {
