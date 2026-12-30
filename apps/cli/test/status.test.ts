@@ -9,6 +9,16 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 // the whole module.
 let embedHealthy = true;
 let llmHealthy = false;
+// Lets both probes change after a number of cycles. Counting cycles instead of
+// waiting for a timer keeps these tests reliable on slow machines.
+let flip: { afterCycles: number; healthy: boolean } | null = null;
+let embedCalls = 0;
+let llmCalls = 0;
+const flipAfter = (afterCycles: number, healthy: boolean) => {
+  flip = { afterCycles, healthy };
+};
+const probe = (calls: number, healthy: boolean) =>
+  flip && calls > flip.afterCycles ? flip.healthy : healthy;
 vi.mock('../src/runtime.js', () => ({
   buildRuntime: async () => ({
     env: { CLAWMIND_API_HOST: '127.0.0.1', CLAWMIND_API_PORT: 7410 },
@@ -19,13 +29,13 @@ vi.mock('../src/runtime.js', () => ({
     embed: {
       async health() {
         await new Promise((r) => setTimeout(r, 5));
-        return embedHealthy;
+        return probe(++embedCalls, embedHealthy);
       },
     },
     llm: {
       async health() {
         await new Promise((r) => setTimeout(r, 5));
-        return llmHealthy;
+        return probe(++llmCalls, llmHealthy);
       },
     },
   }),
@@ -47,6 +57,9 @@ describe('status cli', () => {
     process.stderr.write = ((c: string) => { stderr.push(String(c)); return true; }) as never;
     embedHealthy = true;
     llmHealthy = false;
+    flip = null;
+    embedCalls = 0;
+    llmCalls = 0;
   });
   afterEach(() => {
     process.stdout.write = origOut;
@@ -212,23 +225,11 @@ describe('status cli', () => {
     // --check exit code" so an operator can run
     //   clawmind status --watch 5000 --max-polls 5 --check
     // and use the result to know "is the index UP RIGHT NOW".
-    let polls = 0;
     embedHealthy = false;
     llmHealthy = false;
-    const realHealth = (await import('../src/runtime.js')).buildRuntime;
-    void realHealth; // just to silence the import
-    // Flip both healthy after the first cycle by overriding the
-    // module-level switches mid-test. The mock reads them on
-    // each call, so by the time the second polling cycle's
-    // probes fire, both will report ok.
-    const flip = setTimeout(() => {
-      embedHealthy = true;
-      llmHealthy = true;
-      polls += 1;
-    }, 80);
-    flip.unref?.();
+    // Both probes report ok from the second cycle on.
+    flipAfter(1, true);
     await statusCommand().parseAsync(['node', 'cli', '--watch', '120', '--max-polls', '2', '--check', '--json']);
-    clearTimeout(flip);
     // The last snapshot was healthy, so --check is satisfied.
     expect(process.exitCode).toBeFalsy();
     const lines = stdout.join('').split('\n').filter(Boolean);
@@ -382,17 +383,10 @@ describe('status cli', () => {
     // Probes are healthy for the first 2 cycles and down on the 3rd
     // (the FINAL one). The streak ending at the final snapshot is
     // only 1 down-cycle, so --check-after 3 says "do not alert".
-    // We flip the mock switches mid-test by scheduling a timeout
-    // 220ms in (after the 100ms interval has fired twice).
     embedHealthy = true;
     llmHealthy = true;
-    const downFlip = setTimeout(() => {
-      embedHealthy = false;
-      llmHealthy = false;
-    }, 220);
-    downFlip.unref?.();
+    flipAfter(2, false);
     await statusCommand().parseAsync(['node', 'cli', '--watch', '100', '--max-polls', '3', '--check', '--check-after', '3', '--json']);
-    clearTimeout(downFlip);
     // Final snapshot is unhealthy but the down-streak is only 1
     // (< 3), so the exit code stays 0.
     expect(process.exitCode).toBeFalsy();
@@ -409,13 +403,8 @@ describe('status cli', () => {
     // is 2 down-cycles, which meets --check-after 2 exactly.
     embedHealthy = true;
     llmHealthy = true;
-    const downFlip = setTimeout(() => {
-      embedHealthy = false;
-      llmHealthy = false;
-    }, 80);
-    downFlip.unref?.();
+    flipAfter(1, false);
     await statusCommand().parseAsync(['node', 'cli', '--watch', '100', '--max-polls', '3', '--check', '--check-after', '2', '--json']);
-    clearTimeout(downFlip);
     expect(process.exitCode).toBe(2);
     const lines = stdout.join('').split('\n').filter(Boolean);
     expect(lines).toHaveLength(3);
@@ -431,13 +420,8 @@ describe('status cli', () => {
     // cycle wipes the streak even if it had built up earlier.
     embedHealthy = false;
     llmHealthy = false;
-    const upFlip = setTimeout(() => {
-      embedHealthy = true;
-      llmHealthy = true;
-    }, 220);
-    upFlip.unref?.();
+    flipAfter(2, true);
     await statusCommand().parseAsync(['node', 'cli', '--watch', '100', '--max-polls', '3', '--check', '--check-after', '1', '--json']);
-    clearTimeout(upFlip);
     expect(process.exitCode).toBeFalsy();
     const lines = stdout.join('').split('\n').filter(Boolean);
     expect(JSON.parse(lines[lines.length - 1]!).ok).toBe(true);
@@ -550,13 +534,8 @@ describe('status cli', () => {
     // during incidents.
     embedHealthy = true;
     llmHealthy = true;
-    const downFlip = setTimeout(() => {
-      embedHealthy = false;
-      llmHealthy = false;
-    }, 80);
-    downFlip.unref?.();
+    flipAfter(1, false);
     await statusCommand().parseAsync(['node', 'cli', '--watch', '100', '--max-polls', '3', '--json']);
-    clearTimeout(downFlip);
     const lines = stdout.join('').split('\n').filter(Boolean);
     expect(lines).toHaveLength(3);
     const docs = lines.map((l) => JSON.parse(l));
