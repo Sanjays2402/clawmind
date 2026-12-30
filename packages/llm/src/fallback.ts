@@ -20,10 +20,15 @@ export class FallbackLLMProvider implements LLMProvider {
   async *stream(req: ChatRequest): AsyncIterable<ChatChunk> {
     let lastErr: unknown;
     for (const p of this.providers) {
+      let started = false;
       try {
-        for await (const c of p.stream(req)) yield c;
+        for await (const c of p.stream(req)) {
+          if (c.delta) started = true;
+          yield c;
+        }
         return;
       } catch (err) {
+        if (started) throw err;
         lastErr = err;
       }
     }

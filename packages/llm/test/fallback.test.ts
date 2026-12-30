@@ -26,3 +26,17 @@ describe('FallbackLLMProvider', () => {
     expect(chunks.join('')).toBe('hi');
   });
 });
+
+it('propagates a stream failure after output instead of mixing two providers', async () => {
+  const interrupted: LLMProvider = {
+    ...bad,
+    async *stream() {
+      yield { delta: 'partial', done: false };
+      throw new Error('connection lost');
+    },
+  };
+  const f = new FallbackLLMProvider([interrupted, ok]);
+  const stream = f.stream({ model: '', messages: [] })[Symbol.asyncIterator]();
+  expect((await stream.next()).value.delta).toBe('partial');
+  await expect(stream.next()).rejects.toThrow('connection lost');
+});
