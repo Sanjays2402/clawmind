@@ -43,7 +43,7 @@ export class BM25Index {
   add(chunks: Chunk[]) {
     for (const c of chunks) {
       const tokens = tokenize(c.text);
-      const tf: Record<string, number> = {};
+      const tf: Record<string, number> = Object.create(null);
       for (const t of tokens) tf[t] = (tf[t] ?? 0) + 1;
       this.docs.push({ id: c.id, chunk: c, len: tokens.length, tf });
       const seen = new Set(Object.keys(tf));
@@ -124,7 +124,15 @@ export class BM25Index {
       idx.docs = data.docs;
       idx.df = new Map();
       for (const d of idx.docs) {
-        for (const t of Object.keys(d.tf)) idx.df.set(t, (idx.df.get(t) ?? 0) + 1);
+        // JSON objects inherit "constructor" again, even when the document lacks the word.
+        Object.setPrototypeOf(d.tf, null);
+        for (const t of Object.keys(d.tf)) {
+          // Older indexes stored a string when a count started from an inherited value.
+          if (typeof d.tf[t] !== 'number') {
+            d.tf[t] = tokenize(d.chunk.text).filter((token) => token === t).length;
+          }
+          idx.df.set(t, (idx.df.get(t) ?? 0) + 1);
+        }
       }
       idx.recomputeAvg();
     } catch (err) {
