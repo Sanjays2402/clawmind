@@ -80,8 +80,8 @@ describe('snapshots service', () => {
         savedSearchId: 's1', userId: 'u1', sources: [], label: `${i}`,
       });
       ids.push(e.id);
-      // Keep timestamps monotonically increasing across boundary on fast hosts.
-      if (i % 25 === 0) await new Promise((r) => setTimeout(r, 2));
+      // Give each one its own timestamp, so it's clear which is the oldest.
+      await new Promise((r) => setTimeout(r, 2));
     }
     const list = await listSnapshots(dir, 's1');
     expect(list.length).toBe(MAX_SNAPSHOTS_PER_QUERY);
