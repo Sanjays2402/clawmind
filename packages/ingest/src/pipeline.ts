@@ -77,20 +77,25 @@ export async function ingestPaths(files: string[], opts: IngestOptions): Promise
             skipped += 1;
             return;
           }
-          await opts.store.deleteByDocument(doc.id);
-          opts.bm25.removeByDocumentId(doc.id);
-
+          // Keep the last searchable version until every replacement chunk is ready.
           const chunks: Chunk[] = semanticChunk(doc, body);
-          if (chunks.length === 0) {
-            skipped += 1;
-            return;
-          }
           const vectors = await embedAll(opts.embed, chunks.map((c) => c.text), {
             cache, model: opts.embedModel,
           });
-          for (let i = 0; i < chunks.length; i++) chunks[i]!.embedding = vectors[i];
+          for (let i = 0; i < chunks.length; i++) {
+            const vector = vectors[i];
+            if (!vector?.length) throw new Error(`Missing embedding for chunk ${i}`);
+            chunks[i]!.embedding = vector;
+          }
 
-          await opts.store.upsert(chunks);
+          await opts.store.deleteByDocument(doc.id);
+          if (chunks.length > 0) await opts.store.upsert(chunks);
+          opts.bm25.removeByDocumentId(doc.id);
+          if (chunks.length === 0) {
+            opts.manifest.delete(doc.path);
+            skipped += 1;
+            return;
+          }
           opts.bm25.add(chunks);
           opts.manifest.set({
             path: doc.path, hash: doc.hash, mtime: doc.mtime, size: doc.size,

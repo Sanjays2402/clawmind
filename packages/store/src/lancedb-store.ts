@@ -68,7 +68,8 @@ export class LanceStore {
 
   async deleteByDocument(documentId: string) {
     const table = await this.ensureTable();
-    await table.delete(`documentId = '${documentId.replace(/'/g, "''")}'`);
+    // Lance folds unquoted column names to lowercase.
+    await table.delete(`\`documentId\` = '${documentId.replace(/'/g, "''")}'`);
   }
 
   async search(vec: number[], k: number, namespaces?: string[]): Promise<RetrievedChunk[]> {
