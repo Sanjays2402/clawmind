@@ -153,7 +153,7 @@ Helper scripts live in `scripts/`. `seed.sh` ingests `samples/` for a quick demo
 
 ## License
 
-[MIT](LICENSE) © 2026 Sanjay Santhanam
+[MIT](LICENSE) © 2027 Sanjay Santhanam
 
 ## Terms & Disclaimer
 
